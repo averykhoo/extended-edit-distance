@@ -29,6 +29,17 @@ Further optimisation can be done by using `-fprofile-generate` and `-fprofile-us
 # Fixes in this fork
 
 * `EED.cpp` stored the running row minimum in an `int`, truncating costs (2.4 -> 2) so the wrong cell was used for coverage and jump costs. Still present upstream.
-* Coverage is `sum(|visits - 1|)` over hypothesis characters, as in upstream's Sept 2019 fix.
-* Argmin ties are broken the same way in C++ and Python, so `check_cpp_python.py` shows both agree on all example sentences.
-* `python3 trace_eed.py "hyp" "ref" --table` prints the cost table, the optimal alignment path (with jumps), and where the per-row argmin used for coverage disagrees with that path.
+* Coverage is `sum(|visits - 1|)` over hypothesis characters (columns 1..n), as in upstream's Sept 2019 fix; the Python port no longer counts column 0.
+* Ties are broken within a 1e-4 tolerance in the same order in C++ and Python, so `check_cpp_python.py` shows both agree on all example sentences for every option combination.
+
+# Options (default = published behaviour)
+
+* `word_jumps=True`: jumps may only leave from / land on a hypothesis word boundary. By default about a third of the jumps on the example data land mid-word (e.g. matching the `a` inside `talk` against `and`).
+* `path_coverage=True`: each reference character's coverage visit is counted at the hypothesis column the optimal alignment actually uses, instead of at the cheapest cell of its DP row. The row minimum disagrees with the real alignment on ~26% of reference characters; right after a jump it is always one character behind, so perfectly reordered words get a coverage penalty.
+
+Python: `eed(hyp, ref, word_jumps=True, path_coverage=True)`. C++: `wrapper_ex(..., norm, word_jumps, path_coverage)`; `wrapper` keeps the original signature and behaviour.
+Note: rho = 0.3 and alpha = 2.0 were tuned upstream with the original (buggy) behaviour, so scores with the options on are not directly comparable to published EED numbers.
+
+# Debugging
+
+`python3 trace_eed.py "hyp" "ref" [--table] [--word-jumps] [--path-coverage]` prints the cost table, the optimal alignment (with jumps, flagging mid-word ones), and where the coverage visit is counted when it differs from the alignment.
