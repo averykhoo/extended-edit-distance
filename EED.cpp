@@ -6,14 +6,15 @@ using namespace std;
 
 float EED(const std::vector<unsigned long long> hyp, const std::vector<unsigned long long> ref, const float alpha, const float deletion,  const float insertion, const float substitution, const float rho, const int norm){
     
-    std::vector<int> lj(hyp.size() + 1, 0); //Coverage Tracker
+    // Coverage tracker: starts at -1 so that after k visits lj[i] == k-1,
+    // i.e. |visits - 1| for visited cells (matches upstream fix, Sept 2019)
+    std::vector<int> lj(hyp.size() + 1, -1);
     std::vector<float> row(hyp.size() + 1, 1); 
     row[0] = float(0); //CDER initialisation 0,0 = 0 rest 1   
     std::vector<float> nextRow(hyp.size() + 1, std::numeric_limits<float>::max());
-    vector<vector<float>> m(ref.size()+1);    
 
     int minInd; //Min index 
-    int minimum; //Min value
+    float minimum; //Min value (was `int`, which truncated costs like 2.4 -> 2 and picked the wrong argmin)
 
     
     for(int w = 1; w < ref.size() + 1; ++w){      
@@ -25,13 +26,12 @@ float EED(const std::vector<unsigned long long> hyp, const std::vector<unsigned 
               nextRow[i] = row[i]+ 1.0;
             }
         }  
-        minimum = nextRow[0];
+        // Find the cheapest cell. Ties are common (e.g. 5 deletions == 1 substitution), and float
+        // rounding would otherwise break them arbitrarily, so take the first cell within eps of the minimum.
+        minimum = *std::min_element(nextRow.begin(), nextRow.end());
         minInd = 0;
-        for(int i = 1; i < nextRow.size(); ++i){
-           if(nextRow[i] < minimum){
-              minInd = i;
-              minimum = nextRow[minInd];
-           }
+        while(nextRow[minInd] > minimum + 1e-4f){
+          ++minInd;
         }
      
         lj[minInd] = lj[minInd] + 1;
@@ -44,15 +44,13 @@ float EED(const std::vector<unsigned long long> hyp, const std::vector<unsigned 
             }
           }
         } 
-        m[w] = row;
         row = nextRow;
         nextRow.assign(nextRow.size() ,std::numeric_limits<float>::max());
     }  
     float coverage = 0;
     for(int i = 1; i < lj.size(); ++i){
-      if(lj[i] > 1){
-        coverage += lj[i];
-      }
+      // penalise unvisited characters (+1) and every extra visit (+visits-1)
+      coverage += (lj[i] < 0) ? 1 : lj[i];
     } 
     float errors = row[row.size()-1];
     return (errors + rho*coverage)/(norm + rho*coverage);     

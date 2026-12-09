@@ -1,109 +1,108 @@
 import util
 
 
-def eed(hyp, ref, deletion=0.2, insertion=1.0, substitution=1.0, jump=2.0, rho=0.3):
+def eed(hyp, ref, deletion=0.2, insertion=1.0, substitution=1.0, jump=2.0, rho=0.3, return_trace=False):
     """
     Extended Edit Distance (https://www.aclweb.org/anthology/W19-5359)
     Calculates the (non-symmetric) EED from hypothesis to reference string
     Note: EED builds on  CDER (https://www.aclweb.org/anthology/E06-1031)
 
-    with default settings, the algorithm seems to:
-    - skip the first char in each hyp word, even if it matches the ref
-    - repeat the last hyp character until it sees a space in the ref
-    - but it doesn't skip the first char if there's no jump
-    - the c code stores the entire DP table for no reason
+    Matches EED.cpp in this repo (check_cpp_python.py verifies this on the example files).
+    Upstream rwth-i6/ExtendedEditDistance has the coverage fix (Sept 2019) but still has the `int minimum` bug.
 
-    other notes:
-    - skipping the first char seems to be solved by setting jump cost to 0.9
-    - setting jump cost higher than insertion cost tends to insert space as first word char
-    - setting jump cost higher than substitution cost tends to insert random chars instead
-    - rho changes nothing since it's computed at the end
-    - attempts to integrate rho into the cost function failed miserably
+    Bugs fixed relative to the original port / original C++:
+    - the C++ stored the running row minimum in an `int`, so costs like 2.4 were truncated to 2 and the
+      argmin (used for both the coverage count and the jump cost) was often the wrong column
+    - coverage is sum(|visits - 1|) over hyp characters, i.e. columns 1..len(hyp);
+      column 0 is the empty prefix, not a character, and used to add a constant +1 to every sentence
+    - ties in the row argmin are broken by "first cell within 1e-4 of the minimum", so float vs double
+      rounding (e.g. 5 x 0.2 vs 1.0) can't make the C++ and Python pick different cells
+
+    Known quirk (by design, not an indexing bug): coverage is counted at the cheapest cell of each row,
+    not along the optimal alignment path. Right after a jump (cost 2.0), continuing with a substitution
+    (cost 1.0) is cheaper for one row, so the row-argmin lags the real path by a character or two.
+    Use return_trace=True to see both.
 
     :param hyp: hypothesis sentence
-    :type hyp: str
     :param ref: reference sentence
-    :type ref: str
     :param deletion: deletion cost
-    :type deletion: float
     :param insertion: insertion cost
-    :type insertion: float
     :param substitution: substitution cost
-    :type substitution: float
-    :param jump: jump cost
-    :type jump: float
+    :param jump: jump cost (alpha)
     :param rho: coverage cost weight
-    :type rho: float
-    :return: EED score of hyp given ref (not symmetric)
-    :rtype: float
+    :param return_trace: also return a dict with the padded strings, full DP table, back-pointers,
+                         row argmins, coverage counts and the backtraced alignment path
+    :return: EED score of hyp given ref (not symmetric), or (score, trace)
     """
 
-    # start and end with whitespace to facilitate jumps to front/end
-    # works better when you use the most common whitespace (usually spaces)
-    # this step is defined as part of the algorithm
+    # start and end with whitespace to facilitate jumps to front/end (part of the algorithm)
     hyp = ' ' + hyp + ' '
     ref = ' ' + ref + ' '
 
-    # only for debugging
-    debug_table = []  # store full DP table
-    debug_str = []  # matched string
-    debug_cost = []  # costs
-    debug_idx = []  # indices of matched string
+    # coverage: count how many times each column is the cheapest cell of a row
+    visit_coverage = [0] * (len(hyp) + 1)
 
-    # coverage: count how many times each char is visited
-    visit_coverage = [0.0] * (len(hyp) + 1)
-
-    # the i-th row stores cost of cheapest path from (0,0) to (i,l) in CDER alignment grid
+    # row[i] = cost of cheapest path from (0,0) to (ref_idx, i) in the CDER alignment grid
     row = [0.0] + [1.0] * len(hyp)  # CDER initial row
 
+    table = [row]
+    back = [[None] * (len(hyp) + 1)]  # back[r][i] = (op, prev_r, prev_i)
+    argmins = []
+
     for ref_idx, ref_char in enumerate(ref):
-        next_row = [float('inf')] * (len(hyp) + 1)
+        r = ref_idx + 1
+        next_row = [row[0] + 1.0]  # the C++ hardcodes 1.0 here rather than `insertion`
+        bp = [('I', r - 1, 0)]
 
-        # add 1 to the cost per row (same as edit distance)
-        next_row[0] = row[0] + 1.0
-
-        # do the normal edit distance calculation for the hyp sentence
         for hyp_idx, hyp_char in enumerate(hyp):
-            next_row[hyp_idx + 1] = min([next_row[hyp_idx] + deletion,
-                                         row[hyp_idx] + (0.0 if ref_char == hyp_char else substitution),
-                                         row[hyp_idx + 1] + insertion])
+            i = hyp_idx + 1
+            options = [(next_row[i - 1] + deletion, ('D', r, i - 1)),
+                       (row[i - 1] + (0.0 if ref_char == hyp_char else substitution),
+                        ('M' if ref_char == hyp_char else 'S', r - 1, i - 1)),
+                       (row[i] + insertion, ('I', r - 1, i))]
+            cost, ptr = min(options, key=lambda x: x[0])  # first wins on ties, same as std::min
+            next_row.append(cost)
+            bp.append(ptr)
 
-        # this is the next char to be visited according to the EED algo
-        min_cost, min_cost_idx = min((cost, idx) for idx, cost in enumerate(next_row))
+        # cheapest cell of this row. Ties are common (e.g. 5 deletions == 1 substitution) and float rounding
+        # would break them arbitrarily, so take the first cell within eps of the minimum (same as the C++)
+        min_cost = min(next_row)
+        min_cost_idx = next(i for i, x in enumerate(next_row) if x <= min_cost + 1e-4)
+        visit_coverage[min_cost_idx] += 1
+        argmins.append(min_cost_idx)
 
-        # increment the visit count
-        visit_coverage[min_cost_idx] += 1.0
-
-        # long jump allowed only if ref char is whitespace
-        # the original algo only checks if ord(ref_char) == 32 (ascii space)
-        if ref_char.isspace():
+        # long jump allowed only if ref char is a blank (the C++ checks ascii 32 only)
+        if ref_char == ' ':
             long_jump_cost = jump + min_cost
-            next_row = [min(x, long_jump_cost) for x in next_row]
+            for i in range(len(next_row)):
+                if next_row[i] > long_jump_cost:
+                    next_row[i] = long_jump_cost
+                    bp[i] = ('J', r, min_cost_idx)
 
-        # for debug
-        debug_table.append(row)
-        debug_str.append(hyp[min_cost_idx - 1])
-        debug_cost.append(min_cost)
-        debug_idx.append(min_cost_idx)
-
+        table.append(next_row)
+        back.append(bp)
         row = next_row
 
     # overall error == final cell of final row
     errors = row[-1]
-    weighted_coverage = rho * sum(abs(num_visits - 1.0) for num_visits in visit_coverage)
-    result = (errors + weighted_coverage) / (len(ref) + weighted_coverage)
+    coverage = sum(abs(num_visits - 1) for num_visits in visit_coverage[1:])  # skip column 0 (empty prefix)
+    weighted_coverage = rho * coverage
+    result = min(1.0, (errors + weighted_coverage) / (len(ref) + weighted_coverage))
 
-    # debug
-    debug_table.append(row)
-    # print(hyp)
-    # print(''.join(debug_str))
-    # print(ref)
-    # print(list(zip(debug_str, debug_idx)))
-    for row in debug_table:
-        # print(row)
-        pass
+    if not return_trace:
+        return result
 
-    return min(1.0, result)
+    # backtrace the optimal path from the bottom-right cell
+    path = []
+    r, i = len(ref), len(hyp)
+    while (r, i) != (0, 0):
+        op, pr, pi = back[r][i] if r > 0 else ('D', 0, i - 1)  # row 0: initial row, treat as skipped hyp chars
+        path.append((op, r, i))
+        r, i = pr, pi
+    path.reverse()
+
+    return result, dict(hyp=hyp, ref=ref, table=table, back=back, argmins=argmins,
+                        visits=visit_coverage, coverage=coverage, errors=errors, path=path)
 
 
 # Provides System scoring with full preprocessing in the case where EED is used as an import

@@ -25,3 +25,10 @@ Recompilation can be done via:
 `g++ EED.cpp -shared -o libEED.so -std=c++11 -fPIC -O3 -flto -funroll-loops -frename-registers`
 
 Further optimisation can be done by using `-fprofile-generate` and `-fprofile-use` as compiler options.
+
+# Fixes in this fork
+
+* `EED.cpp` stored the running row minimum in an `int`, truncating costs (2.4 -> 2) so the wrong cell was used for coverage and jump costs. Still present upstream.
+* Coverage is `sum(|visits - 1|)` over hypothesis characters, as in upstream's Sept 2019 fix.
+* Argmin ties are broken the same way in C++ and Python, so `check_cpp_python.py` shows both agree on all example sentences.
+* `python3 trace_eed.py "hyp" "ref" --table` prints the cost table, the optimal alignment path (with jumps), and where the per-row argmin used for coverage disagrees with that path.
