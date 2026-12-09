@@ -44,4 +44,7 @@ Note: rho = 0.3 and alpha = 2.0 were tuned upstream with the original (buggy) be
 
 # Debugging
 
+See `notes/INVESTIGATION.md` for the full write-up (bugs, upstream history, paper vs code, numbers).
+
+
 `python3 trace_eed.py "hyp" "ref" [--table] [--word-jumps] [--path-coverage]` prints the cost table, the optimal alignment (with jumps, flagging mid-word ones), and where the coverage visit is counted when it differs from the alignment.
