@@ -38,7 +38,14 @@ float EED(const std::vector<unsigned long long>& hyp, const std::vector<unsigned
     // Coverage tracker: starts at -1 so that after k visits lj[i] == k-1, i.e. |visits - 1| for visited cells
     std::vector<int> lj(H, -1);
     std::vector<float> row(H, 1);
-    row[0] = float(0); //CDER initialisation 0,0 = 0 rest 1
+    row[0] = float(0); //CDER initialisation 0,0 = 0 rest 1 (i.e. the path may start at any hyp column for 1.0)
+    if(word_jumps){
+      // only allow starting where whole hyp words have been skipped: ref[0] is the padding blank,
+      // so the next hyp char must be a blank too
+      for(size_t i = 1; i + 1 < H; ++i){
+        if(hyp[i] != 32) row[i] = std::numeric_limits<float>::max();
+      }
+    }
     std::vector<float> nextRow(H, std::numeric_limits<float>::max());
 
     // back-pointers (only needed for path coverage)

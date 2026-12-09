@@ -53,6 +53,8 @@ def eed(hyp, ref, deletion=0.2, insertion=1.0, substitution=1.0, jump=2.0, rho=0
 
     # row[i] = cost of cheapest path from (0,0) to (ref_idx, i) in the CDER alignment grid
     row = [0.0] + [1.0] * len(hyp)  # CDER initial row: start anywhere for cost 1
+    if word_jumps:  # only allow starting after whole skipped hyp words (ref[0] is the padding blank)
+        row = [0.0] + [1.0 if hyp[i] == ' ' else float('inf') for i in range(1, len(hyp))] + [1.0]
 
     table = [row]
     back = [[('START', 0, 0)] * n_cols]  # back[r][i] = (op, prev_r, prev_i)
@@ -139,16 +141,12 @@ def eed(hyp, ref, deletion=0.2, insertion=1.0, substitution=1.0, jump=2.0, rho=0
 
 
 # Provides System scoring with full preprocessing in the case where EED is used as an import
-def score(hypIn, refIn):
-    import codecs
-    hyp = [util.preprocess(x) for x in open(hypIn, mode='rt', encoding='utf-8').readlines()]
-    ref = [util.preprocess(x) for x in open(refIn, mode='rt', encoding='utf-8').readlines()]
+def score(hypIn, refIn, lang='en', **kwargs):
+    """System score (average segment EED) for a hypothesis file against a reference file."""
+    hyp = [util.preprocess(x, lang) for x in open(hypIn, mode='rt', encoding='utf-8')]
+    ref = [util.preprocess(x, lang) for x in open(refIn, mode='rt', encoding='utf-8')]
     assert len(hyp) == len(ref)
-    scores = []
-    for (h, r) in zip(hyp, ref):
-        # h, r = list(h), list(r)
-        score = eed(h, r)
-        scores.append(score)
+    scores = [eed(h, r, **kwargs) for h, r in zip(hyp, ref)]
     return sum(scores) / len(scores)
 
 
@@ -159,47 +157,30 @@ def parse_args():
     parser.add_argument('-hyp', '--hypothesis', help='Input(test) file', required=True)
     parser.add_argument('-v', '--verbose', help='Show scores of each sentence.',
                         action='store_true', default=False)
+    parser.add_argument('--word-jumps', action='store_true', help='Only jump between hyp word boundaries.')
+    parser.add_argument('--path-coverage', action='store_true',
+                        help='Count coverage along the optimal alignment instead of at row minima.')
     return parser.parse_args()
 
 
 def main():
     import sys
-    import codecs
     args = parse_args()
-    hlines = [util.preprocess(x, "en") for x in list(open(args.hypothesis, mode='rt', encoding='utf-8'))]
-    rlines = [util.preprocess(x, "en") for x in list(open(args.reference, mode='rt', encoding='utf-8'))]
+    hlines = [util.preprocess(x, "en") for x in open(args.hypothesis, mode='rt', encoding='utf-8')]
+    rlines = [util.preprocess(x, "en") for x in open(args.reference, mode='rt', encoding='utf-8')]
     if len(hlines) != len(rlines):
         print("Error: input file has {0} lines, but reference has {1} lines.".format(len(hlines), len(rlines)))
         sys.exit(1)
     scores = []
     for lineno, (hline, rline) in enumerate(zip(hlines, rlines), start=1):
-        # rline, hline = list(rline), list(hline)
-        score = eed(hline, rline)
+        score = eed(hline, rline, word_jumps=args.word_jumps, path_coverage=args.path_coverage)
         scores.append(score)
         if args.verbose:
             print("Sentence {0}: {1:.4f}".format(lineno, score))
 
-    average = sum(scores) / len(scores)
-
-    print("System Score={0:.4f}".format(average))
+    print("System Score={0:.4f}".format(sum(scores) / len(scores)))
     sys.exit(0)
 
 
 if __name__ == '__main__':
-    # main()
-    hyp_sent = 'The relationship between Obama and Netanyahu has been strained for years.'
-    ref_sent = 'Relations between Obama and Netanyahu have been strained for years.'
-
-    print(eed(hyp_sent, ref_sent))
-    print(eed(ref_sent, hyp_sent))
-
-    hyp_sent = 'super calloused fragile mystic hexed by haliotosis'
-    ref_sent = 'supercalifragilisticexpialidocious'
-
-    print(eed(hyp_sent, ref_sent))
-    print(eed(ref_sent, hyp_sent))
-
-    hyp_sent = 'qwerty say asdfg hello world'
-    ref_sent = 'hello world asdfg say qwerty'
-
-    print(eed(hyp_sent, ref_sent))
+    main()

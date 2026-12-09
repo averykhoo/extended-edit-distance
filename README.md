@@ -3,7 +3,7 @@ This repository contains the latest code for the Extended Edit Distance (EED) me
 
 # Implementation 
 
-The metric is implemented both in C++ and Python. The C++ implementation can be found in *EED.cpp*, where as the Python implementation in *EED.py*. EED.py also provides the entry point for the metric. It calls the compiled C++ variant of the metric *libEED.so*.
+The metric is implemented both in C++ and Python. The C++ implementation can be found in *EED.cpp*, where as the Python implementation in *EED.py*. EED.py also provides the entry point for the metric. It is a pure-Python implementation that gives the same scores as the compiled C++ variant *libEED.so* (see `check_cpp_python.py`).
 
 # Prerequisites
 
@@ -13,7 +13,7 @@ The metric is implemented both in C++ and Python. The C++ implementation can be 
 
 # Usage Guide
 Use:
-`python3 EED.py -ref [reference]  -hyp [hypothesis]  [optional: -v]`
+`python3 EED.py -ref [reference]  -hyp [hypothesis]  [optional: -v] [--word-jumps] [--path-coverage]`
 * The optional `-v` arguments toggles the verbosity of the output. If present the score for each segment will be shown. 
 * It is assumed that each segment is on a separate line.
 * The final system/file score is computed by taking the average of all segment scores.
@@ -34,10 +34,12 @@ Further optimisation can be done by using `-fprofile-generate` and `-fprofile-us
 
 # Options (default = published behaviour)
 
-* `word_jumps=True`: jumps may only leave from / land on a hypothesis word boundary. By default about a third of the jumps on the example data land mid-word (e.g. matching the `a` inside `talk` against `and`).
+* `word_jumps=True`: jumps may only leave from / land on a hypothesis word boundary, and the free start (row 0) may only skip whole hypothesis words. By default about a third of the jumps on the example data land mid-word (e.g. matching the `a` inside `talk` against `and`).
 * `path_coverage=True`: each reference character's coverage visit is counted at the hypothesis column the optimal alignment actually uses, instead of at the cheapest cell of its DP row. The row minimum disagrees with the real alignment on ~26% of reference characters; right after a jump it is always one character behind, so perfectly reordered words get a coverage penalty.
 
 Python: `eed(hyp, ref, word_jumps=True, path_coverage=True)`. C++: `wrapper_ex(..., norm, word_jumps, path_coverage)`; `wrapper` keeps the original signature and behaviour.
+Known differences from the paper that are kept for compatibility: starting the alignment part-way through the hypothesis costs 1.0 rather than alpha; normalisation uses the padded reference length |r| + 2; `util.preprocess_en` rules for `3.5`, `e.g.`, `U.S.` never fire (same as upstream).
+
 Note: rho = 0.3 and alpha = 2.0 were tuned upstream with the original (buggy) behaviour, so scores with the options on are not directly comparable to published EED numbers.
 
 # Debugging
