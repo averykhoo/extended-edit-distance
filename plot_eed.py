@@ -7,6 +7,26 @@ Rows are reference characters, columns are hypothesis characters (both padded wi
 Cell colour = cost. Path cells are outlined; ordinary steps are thin arrows
 (M match, S substitute, D skip a hyp char, I skip a ref char); jumps are thick red arcs;
 the free start in row 0 is a dashed green arc. Coverage is shown under each hyp column.
+
+Reading the picture
+- A diagonal run of yellow cells is a matched stretch; a horizontal run is hyp chars being skipped at 0.2 each.
+- Red arcs only start on rows whose ref char is a blank (that is the only place EED allows jumps).
+  With --word-jumps both ends sit on shaded (word-boundary) columns; without it, look for arcs that land
+  mid-word, which is the "off by one" behaviour of the published metric.
+- Purple stars (default coverage only) mark the row argmin; wherever a star is not on the yellow path,
+  the published coverage is counting a visit at the wrong column. Red numbers under the table are
+  columns with visits != 1, which is what drives v.
+- Row 0 shows inf for columns the path cannot start from under --word-jumps.
+
+Examples used in notes/img/ (regenerate with these commands):
+    python3 plot_eed.py "bread wholemeal sliced tip top 700g" "tip top sliced wholemeal bread 700g" \
+        notes/img/bread.png --word-jumps --path-coverage      # start + 4 jumps, every char matched
+    python3 plot_eed.py "chips salt vinegar kettle 175g" "kettle salt and vinegar chips 175g" \
+        notes/img/chips_default.png                           # mid-word jump into 'salt' to match 'and'
+    python3 plot_eed.py "chips salt vinegar kettle 175g" "kettle salt and vinegar chips 175g" \
+        notes/img/chips_wordjumps.png --word-jumps --path-coverage   # same cost, inserts 'and ' instead
+
+Tables get large fast (one cell per char pair); past ~60 chars use --no-numbers.
 """
 import argparse
 

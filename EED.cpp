@@ -1,3 +1,14 @@
+/*
+ * Extended Edit Distance (Stanchev, Wang & Ney, WMT 2019), C++ implementation behind libEED.so.
+ *
+ * EED.py mirrors this file line for line; keep them in sync and run check_cpp_python.py after any change.
+ * See the module docstring of EED.py for the grid layout, move costs, tie-breaking rules and why paths
+ * look the way they do, and notes/INVESTIGATION.md for the bug history. In short:
+ * - the original code kept the row minimum in an `int`, truncating costs like 2.4 to 2 (still on upstream
+ *   master as of 2026); here it is a float, and every comparison uses EPS
+ * - coverage starts lj at -1 (upstream fix 4896151, Sept 2019) and skips column 0
+ * - word_jumps / path_coverage are opt-in; wrapper() keeps the original ABI with both off
+ */
 #include <limits>
 #include <vector>
 #include <algorithm>

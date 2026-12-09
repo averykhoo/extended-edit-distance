@@ -1,3 +1,60 @@
+"""
+Extended Edit Distance (EED), a character-level MT metric (Stanchev, Wang & Ney, WMT 2019, W19-5359).
+
+Notes for whoever works on this next (human or agent)
+=====================================================
+
+Formula
+    EED = min(1, (errors + rho * v) / (|ref| + rho * v))
+    where |ref| includes the two padding blanks (so it is len(ref) + 2), errors is the bottom-right cell
+    of the DP table, and v = sum over hyp chars of |visits - 1| (coverage).
+
+Grid
+    Both strings are padded with ' ' at each end. Rows r = 0..len(ref) are ref characters (row r is
+    "after consuming ref[r-1]"), columns i = 0..len(hyp) are hyp characters (column i is "after consuming
+    hyp[i-1]"; column 0 is the empty prefix and is never counted for coverage).
+
+Moves (names follow the original code, which reads oddly; trust this table)
+    M / S  diagonal      ref char aligned to hyp char           0 / substitution (1.0)
+    D      horizontal    hyp char with no ref char ("extra")    deletion (0.2)
+    I      vertical      ref char with no hyp char ("missing")  insertion (1.0)
+    J      within a row  jump to any column (or only word-boundary columns with word_jumps)   jump (alpha=2.0)
+    START  row 0         row 0 is [0, 1, 1, ...]: the path may begin at any hyp column for 1.0
+                         (a half-price jump; with word_jumps only at word boundaries, else inf)
+
+    Jumps are only available on rows whose ref char is a blank (ASCII 32), are a flat alpha whatever
+    the distance, and a row is clamped to (row min + alpha). Consequences worth knowing:
+    - walking past k hyp chars costs 0.2*k, so skipping < 10 chars (alpha/deletion) is cheaper than jumping;
+      that is why paths often cross the hyp "twice" (match, jump back, then walk the rest at 0.2/char)
+    - jump (2.0) + 2 substitutions ties with 4 insertions, so with default settings a jump can land
+      mid-word to reuse a few matching letters (e.g. 'and' aligned onto the 'alt' of 'salt').
+      word_jumps forbids this; see notes/img/chips_*.png.
+    - alpha and rho were tuned by the authors with the original (buggy int-truncating) C++ code.
+
+Tie-breaking (must stay identical in EED.cpp, or the two diverge on ~1/3 of sentences)
+    - EPS = 1e-4 tolerance on every cost comparison
+    - per cell: DEL, then diagonal (MATCH/SUB), then INS, keep the first within EPS of the minimum
+      (deletion-first avoids double-visiting the padding blank under path_coverage)
+    - row argmin: first column within EPS of the minimum
+    - a jump only replaces a cell whose cost is > jump_cost + EPS
+
+Trace (return_trace=True) -> dict with
+    hyp, ref      padded strings
+    table         list of rows of floats (row 0 may contain inf when word_jumps=True)
+    back          back[r][i] = (op, prev_r, prev_i); J points to (r, source column) in the same row
+    argmins       cheapest column per row (where the default coverage counts visits)
+    boundary      boundary[i] is True if column i is right after a hyp blank
+    visits        visits per column; coverage = sum(|visits[1:] - 1|)
+    path          [('START', 0, i0), (op, r, i), ...] ending at (len(ref), len(hyp))
+
+Tools in this repo
+    trace_eed.py         text table + alignment, flags mid-word jumps and coverage lag
+    plot_eed.py          PNG of the table with the path and jump arrows (needs matplotlib)
+    check_cpp_python.py  asserts EED.py == libEED.so on examples/ for all 4 option combos;
+                         rebuild first: g++ EED.cpp -shared -o libEED.so -std=c++11 -fPIC -O3
+    notes/INVESTIGATION.md   full history: the int-truncation bug, upstream commits, paper vs code,
+                             known unfixed issues (case sensitivity, long-input float drift, util.py rules)
+"""
 import util
 
 

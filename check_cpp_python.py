@@ -1,4 +1,13 @@
-"""Check that libEED.so (C++) and EED.py (Python) give the same scores on the example files."""
+"""
+Check that libEED.so (C++) and EED.py (Python) give the same scores on the example files.
+
+Run after changing either implementation (rebuild the .so first:
+    g++ EED.cpp -shared -o libEED.so -std=c++11 -fPIC -O3
+). Expect 0 differing sentences for all 4 (word_jumps, path_coverage) combos with max diff ~1e-6.
+If a few hundred differ by small amounts, the tie-breaking order or EPS handling has drifted apart
+between the two files (see the "Tie-breaking" notes at the top of EED.py).
+wrapper() is the original ABI (both options off); wrapper_ex() takes norm, word_jumps, path_coverage.
+"""
 import ctypes, os, sys
 import util
 from EED import eed
